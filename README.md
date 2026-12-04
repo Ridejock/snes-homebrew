@@ -26,17 +26,34 @@ A SNES action-platformer demo set in a haunted graveyard.
 - **World:** a 4800 px horizontally-scrolling level with 3-depth HDMA parallax, a per-scanline
   colour-math sky gradient, and a moon — rendered by a custom 64×32 page-streaming engine that
   keeps the whole level resident in under 16 KB of VRAM.
-- **Hero:** run / jump / attack / hurt, gravity + per-tile collision (solid ground + one-way
-  platforms), with movement speeds that stay equal on NTSC and PAL.
+- **Hero:** run / jump / slide / attack / hurt, gravity + per-tile collision (solid ground + one-way
+  platforms), with movement speeds that stay equal on NTSC and PAL. Slide (Down + jump) stays at
+  walk speed and ducks under floating enemies; jump cancels it.
 - **Enemies:** three types sharing two streamed sprite slots — **skeleton** (rises from the ground,
   chases), **hell-gato** (paces back and forth), **ghost** (floats, bobs, turns to face you) — each
   with sword-kill + contact-knockback combat and a shared fiery death poof.
 - **Hazards & life:** spike pits (−1 HP), a 3-HP limit → game over, fall-out respawn.
 - **Audio:** original looping music (separate in-game and title tracks) + sound effects, via snesmod.
 
+### Controls
+
+SNES pad (A and B both jump; X and Y both attack):
+
+| Input | Action |
+| --- | --- |
+| Left / Right | Run |
+| Down | Crouch |
+| A or B | Jump |
+| Down + A or B | Slide, on the ground (also from a crouch). Walk speed, facing direction. |
+| A or B during a slide | Cancel the slide into a jump, keeping horizontal speed |
+| X or Y | Attack (grounded; not while sliding) |
+
+A slide is short: a brief sink, a low body you can take under floating enemies, then a short recover. If a ceiling is too low to stand, the slide keeps going until it is clear. There is a brief cooldown before another slide. Walking off a ledge mid-slide just falls.
+
 > **Art:** the graphics are adapted from the **[GothicVania Cemetery](https://ansimuz.itch.io/gothicvania-cemetery)**
 > pack by **[ansimuz](https://ansimuz.itch.io/)**, released under CC0, reworked to fit SNES VRAM and
-> palette limits. (Full credits below.)
+> palette limits. The hero slide poses (`res/slide/slide_0.png` .. `slide_2.png`) are derived from
+> that same pack. (Full credits below.)
 
 ## hello-world-region (`hello-world-region/`)
 
@@ -123,7 +140,7 @@ as `snes_rules.orig`.
 
 - **Art** — [GothicVania Cemetery](https://ansimuz.itch.io/gothicvania-cemetery) by
   [ansimuz](https://ansimuz.itch.io/), released under CC0. Adapted to fit SNES VRAM and palette
-  limits.
+  limits. The hero slide (sink, knee-slide, recover) is derived from the same CC0 art.
 - **[PVSnesLib](https://github.com/alekmaul/pvsneslib)** by Alekmaul and contributors — the C
   toolchain and SNES library these games are built on.
 - **[Mesen2](https://github.com/SourMesen/Mesen2)** by SourMesen — emulator and debugger.

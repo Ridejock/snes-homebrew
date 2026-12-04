@@ -93,16 +93,20 @@ moonpal:        .incbin "res/moon.pal"
 moonpalend:
 .ends
 
-; --- Hero animations (CC0, adapted by tools/adapt_hero.py): 20 64x64 frames as one
-;     strip, split into banks so the player can DMA the current frame per change. ---
+; --- Hero animations (CC0 GothicVania Cemetery by ansimuz, adapted by tools/adapt_hero.py).
+;     Each frame is one 4KB L|R band. Banks hold HBANK (7) frames so a DMA never crosses a
+;     LoROM bank. Slide poses (res/slide/, derived from the same CC0 pack) are frames 21..23. ---
 .section ".rodata_heroA" superfree
-hero_a:         .incbin "res/hero_a.bin"   ; frames 0..6  (each frame = one 4KB L|R band)
+hero_a:         .incbin "res/hero_a.bin"   ; frames 0..6
 .ends
 .section ".rodata_heroB" superfree
 hero_b:         .incbin "res/hero_b.bin"   ; frames 7..13
 .ends
 .section ".rodata_heroC" superfree
-hero_c:         .incbin "res/hero_c.bin"   ; frames 14..19
+hero_c:         .incbin "res/hero_c.bin"   ; frames 14..20
+.ends
+.section ".rodata_heroD" superfree
+hero_d:         .incbin "res/hero_d.bin"   ; frames 21..23 (slide sink / body / recover)
 .ends
 .section ".rodata_heropal" superfree
 hero_pal:       .incbin "res/hero.pal"

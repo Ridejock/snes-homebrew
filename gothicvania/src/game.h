@@ -55,16 +55,28 @@
 #define TITLE_LOGO_MAP    0x7800
 
 // player hitbox / sprite mapping. feetX/feetY = bottom-centre of the hitbox; the sprite's
-// feet sit at frame-local (26,58) (set by tools/adapt_hero.py), 37 after an hflip.
-#define HALF_W       6
-#define BODY_HI      24
-#define BODY_LO      4
+// feet sit at frame-local (HERO_FEET_X, HERO_FEET_Y) = (64, 52), the L|R body axis
+// (set by tools/adapt_hero.py).
+#define HALF_W        6
+#define BODY_HI       24
+#define BODY_LO       4
+#define CONTACT_DY    44                  // |enemyY - feetY| that still counts as a touch
+#define SLIDE_BODY_HI 14                  // slide_1 only: short enough that head-height floaters pass over
+// Slide timings are frames at 60 Hz. 50 Hz uses the *50 counts (x5/6, same wall-clock).
+// Sink stays 2 frames at either rate -- shortening it drops the pose.
+#define SLIDE_SINK_F   2                  // slide_0, both rates
+#define SLIDE_BODY_F   20                 // slide_1, the low body (one constant)
+#define SLIDE_BODY_F50 17
+#define SLIDE_REC_F    3                  // slide_2
+#define SLIDE_REC_F50  2
+#define SLIDE_COOL_F   10                 // after a slide ends, before another can start
+#define SLIDE_COOL_F50 8
 #define SPR_OY       HERO_FEET_Y          // feet position inside the 64-tall sprite
 #define HERO_LEFT_DX 64                   // the LEFT 64x64 sprite sits 64px left of the head
 // 2-sprite hero: the strip is 128px wide (L|R), so gfx4snes packs each frame's two 64x64
 // halves into one 4KB band -- L at gfxoffset 0, R at gfxoffset 8. One DMA per frame.
 #define HERO_BANDSZ 4096
-#define HBANK       7                     // 7 frames/bank: a(0..6) b(7..13) c(14..19)
+#define HBANK       7                     // 7 frames/bank: a(0..6) b(7..13) c(14..20) d(21..23)
 
 #define JUMP_KEYS   (KEY_B | KEY_A)
 #define ATTACK_KEYS (KEY_Y | KEY_X)
@@ -103,7 +115,7 @@ extern unsigned char title_logo_tiles,  title_logo_tilesend,  title_logo_pal,  t
 extern unsigned char title_press_tiles, title_press_tilesend, title_press_pal, title_press_map;
 extern unsigned char title_thanks_tiles, title_thanks_tilesend, title_thanks_pal, title_thanks_map;
 extern unsigned char title_gameover_tiles, title_gameover_tilesend, title_gameover_pal, title_gameover_map;
-extern unsigned char hero_a, hero_b, hero_c, hero_pal, hero_palend;
+extern unsigned char hero_a, hero_b, hero_c, hero_d, hero_pal, hero_palend;
 extern unsigned char skel_a, skel_b, skel_c, skelpal, skelpalend;  // skeleton: 128-wide 4KB bands a(0-6)/b(7-13)/c(14-18 death) + pal
 extern unsigned char gato, gatopal, gatopalend;                    // hell-gato: 128-wide 4KB metasprite bands (4 walk) + pal
 extern unsigned char ghost, ghostpal, ghostpalend;                 // ghost: 64x64 left-half bands (4 float) + pal
@@ -156,7 +168,7 @@ void setupHero(void);          // load hero palette + frame 0 into the OBJ slot 
 u8 *skeletonFrameSrc(u8 f);
 void enemyInit(void);          // load enemy palettes + clear the pool + spawn flags
 void enemyUpdate(void);        // tick enemy animation/AI (main loop)
-s8 enemyCombat(u8 attacking, u8 invuln);   // kills enemies in reach; returns knockback dir if the hero is hit
+s8 enemyCombat(u8 attacking, u8 invuln, u8 hitDy);   // kills in reach; knockback dir if hit (hitDy = vertical reach)
 void enemyDraw(void);          // position the enemy OBJs (camera-relative, main loop)
 void enemyVBlankUpload(u8 streaming);   // upload one pending enemy frame (VBlank; skipped while streaming)
 

@@ -30,6 +30,9 @@ clean: cleanBuildRes cleanRom cleanGfx
 # converter scripts are intentionally older than their outputs so `make` never tries
 # to re-run them. gfx4snes (res/*.png -> .pic) and mid2it (the kept .mid files) still
 # run normally. To regenerate art, restore the original pack from git history first.
+# Exception: tools/adapt_hero.py also appends res/slide/slide_*.png (derived from the
+# same CC0 pack, already on the hero palette) onto the committed strip. That append
+# does not need the cemetery pack, so the hero rule below is allowed to re-run it.
 #---------------------------------------------------------------------------------
 
 #---------------------------------------------------------------------------------
@@ -90,10 +93,11 @@ res/title_logo.pic: tools/adapt_title.py
 	python3 tools/adapt_title.py
 	touch data.asm
 
-# Hero: all animations -> one 64x64 feet-anchored frame strip (tools/adapt_hero.py),
-# then gfx4snes -R (keep every tile so each frame is exactly 64 tiles = 2048 bytes),
-# then split into two banks so the player code can DMA one frame at a time.
-res/hero.png src/hero_anim.h: tools/adapt_hero.py
+# Hero: base strip (tools/adapt_hero.py) plus the three slide poses in res/slide/.
+# gfx4snes -R keeps every tile. Each frame is one 4KB L|R band (two 64x64 halves).
+# Banks hold 7 frames (28KB) so a frame DMA stays inside one LoROM bank:
+# a(0..6) b(7..13) c(14..20) d(21..23 slide).
+res/hero.png src/hero_anim.h: tools/adapt_hero.py res/slide/slide_0.png res/slide/slide_1.png res/slide/slide_2.png
 	python3 tools/adapt_hero.py
 
 res/hero.pic: res/hero.png
@@ -102,7 +106,8 @@ res/hero.pic: res/hero.png
 res/hero_a.bin: res/hero.pic
 	dd if=res/hero.pic of=res/hero_a.bin bs=4096 count=7 2>/dev/null
 	dd if=res/hero.pic of=res/hero_b.bin bs=4096 skip=7 count=7 2>/dev/null
-	dd if=res/hero.pic of=res/hero_c.bin bs=4096 skip=14 2>/dev/null
+	dd if=res/hero.pic of=res/hero_c.bin bs=4096 skip=14 count=7 2>/dev/null
+	dd if=res/hero.pic of=res/hero_d.bin bs=4096 skip=21 2>/dev/null
 	touch data.asm
 
 # Enemies: tools/adapt_enemy.py packs all three enemies (skeleton / hell-gato / ghost) into 128-wide

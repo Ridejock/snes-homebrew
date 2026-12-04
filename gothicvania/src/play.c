@@ -14,6 +14,23 @@
 ---------------------------------------------------------------------------------*/
 #include "game.h"
 
+// Slide phases. 0 = not sliding. Only SL_BODY is the low pose: enemy contact uses
+// SLIDE_BODY_HI then, and a ceiling holds this phase until standing is clear.
+#define SL_SINK 1
+#define SL_BODY 2
+#define SL_REC  3
+
+// 1 if standing up here would put the head in a solid. Inset 1px so leaning on a wall
+// (the move snap sits on the wall's first pixel) is not mistaken for a ceiling.
+static u8 standBlocked(s16 ix, s16 iy)
+{
+    s16 top = (iy - BODY_HI) >> 4;
+    s16 c0 = (ix - HALF_W + 1) >> 4;
+    s16 c1 = (ix + HALF_W - 1) >> 4;
+    if (cellv(c0, top) == 1 || cellv(c1, top) == 1) return 1;
+    return 0;
+}
+
 GameState playState(void)
 {
     u16 animTimer = 0;
@@ -24,6 +41,8 @@ GameState playState(void)
     s8  hurtDir = 0;                            // knockback push direction, away from the enemy (-1 L / +1 R)
     u8  health = PLAYER_HP;                     // 3 hits -> GAME OVER (the hurtFlag i-frame = 1 hit per stagger)
     u8  spikeCD = 0;                            // spike-damage cooldown (own i-frame; does NOT lock input)
+    u8  slidePhase = 0, slideT = 0, slideCd = 0; // 1 sink, 2 low body, 3 recover; slideT = frames shown in phase
+    u8  slideBodyN, slideRecN, slideCoolN;
     u16 prevPad = 0;
     s16 WALK, GRAV, JUMP, VYMAX, HSHOVE, HPOP;  // HSHOVE/HPOP = enemy-contact knockback (region-scaled)
     // --- deco tile-streaming state (persists across frames; fresh each playState entry) ---
@@ -87,7 +106,11 @@ GameState playState(void)
     JUMP  = snes_50hz ? -870 : -725;
     VYMAX = snes_50hz ? 1229 : 1024;
     HSHOVE = snes_50hz ? 512  : 427;             // enemy knockback shove
-    HPOP   = snes_50hz ? -768 : -640;            // enemy knockback pop-up 
+    HPOP   = snes_50hz ? -768 : -640;            // enemy knockback pop-up
+    // Slide lengths in frames. 50 Hz is the shorter count so the move takes the same time.
+    slideBodyN = snes_50hz ? SLIDE_BODY_F50 : SLIDE_BODY_F;
+    slideRecN  = snes_50hz ? SLIDE_REC_F50  : SLIDE_REC_F;
+    slideCoolN = snes_50hz ? SLIDE_COOL_F50 : SLIDE_COOL_F; 
     feetX = (s32)80 << 8;
     feetY = (s32)192 << 8;                            // start standing on the ground
     vx = vy = 0;
@@ -120,10 +143,12 @@ GameState playState(void)
     while (1)
     {
         u16 pad = padsCurrent(0);
-        s16 ix, iy, c, fcol, frow, prevFeetPx;
+        s16 ix, iy, c, fcol, frow, prevFeetPx, bodyHi;
         u16 L, wantE, wantO, mv;
-        u8  attacking, crouching, animF, animN, animSpd, sub, cv, loop = 1;
+        u8  attacking, crouching, animF, animN, animSpd, sub, cv, loop = 1, slideNeed;
         s8  fixedSub = -1;
+
+        if (slideCd) slideCd--;
 
         // --- input ---
         // Horizontal JUMP MOMENTUM + rollover bridge. A keyboard can drop a HELD direction for
@@ -144,22 +169,41 @@ GameState playState(void)
         // Attack triggers on a fresh press while grounded. Once attacking, the d-pad is
         // ignored -- movement and facing are locked until the swing finishes (so pressing
         // attack while running stops you, and holding a direction mid-swing does nothing).
-        if ((pad & ATTACK_KEYS) && !(prevPad & ATTACK_KEYS) && !attackTimer && onGround && !hurtFlag) {
+        if ((pad & ATTACK_KEYS) && !(prevPad & ATTACK_KEYS) && !attackTimer && onGround && !hurtFlag && !slidePhase) {
             attackTimer = A_ATTACK_N * 5;
             spcEffect(4, SFX_ATTACK, 15 * 16 + 8);   // pitch 4 = 16kHz, vol 15, pan centre
         }
         if (attackTimer) attackTimer--;
         attacking = (attackTimer != 0);
 
-        crouching = (onGround && (pad & KEY_DOWN) && !attacking);
-        if (!attacking && !crouching && !hurtFlag) {
+        // A slide locks facing and ignores the d-pad (speed is applied below). Crouch
+        // stays off during it so holding Down doesn't zero vx before the slide sets it.
+        crouching = (onGround && (pad & KEY_DOWN) && !attacking && !slidePhase);
+        if (!attacking && !crouching && !hurtFlag && !slidePhase) {
             if (mv & KEY_LEFT)  { vx = -WALK; facing = 1; }
             if (mv & KEY_RIGHT) { vx =  WALK; facing = 0; }
         }
         if (hurtFlag) vx = (s16)hurtDir * HSHOVE;     // staggered: coast away from the enemy, no input control
+        // Down + a fresh jump slides instead of jumping (also from a crouch). A fresh jump
+        // during a slide cancels into a normal jump and keeps the slide's horizontal speed.
+        // Same guards as a jump: grounded, not attacking, not hurt. Cooldown blocks a re-slide.
         if ((pad & JUMP_KEYS) && !(prevPad & JUMP_KEYS) && onGround && !attacking && !hurtFlag) {
-            vy = JUMP; onGround = 0;
-            spcEffect(4, SFX_JUMP, 15 * 16 + 8);     // pitch 4 = 16kHz, vol 15, pan centre
+            if (slidePhase) {
+                if (facing) { vx = -WALK; jumpDir = KEY_LEFT; }
+                else        { vx =  WALK; jumpDir = KEY_RIGHT; }
+                vy = JUMP; onGround = 0;
+                slidePhase = 0; slideT = 0; slideCd = slideCoolN;
+                spcEffect(4, SFX_JUMP, 15 * 16 + 8);     // pitch 4 = 16kHz, vol 15, pan centre
+            } else if ((pad & KEY_DOWN) && !slideCd) {
+                slidePhase = SL_SINK; slideT = 0;
+            } else {
+                vy = JUMP; onGround = 0;
+                spcEffect(4, SFX_JUMP, 15 * 16 + 8);     // pitch 4 = 16kHz, vol 15, pan centre
+            }
+        }
+        if (slidePhase && !hurtFlag) {            // WALK in the facing direction, d-pad ignored
+            if (facing) { vx = -WALK; jumpDir = KEY_LEFT; }
+            else        { vx =  WALK; jumpDir = KEY_RIGHT; }
         }
         prevPad = pad;   // record AFTER every edge check, or the edges never fire
 
@@ -168,15 +212,18 @@ GameState playState(void)
         if (vy > VYMAX) vy = VYMAX;
 
         // --- horizontal move + wall collision (only value-1 walls block; one-way platforms don't) ---
+        // The whole slide uses the short body, so a low gap can be entered on frame 1.
+        // Enemy contact stays tall until SL_BODY (see enemyCombat below).
+        bodyHi = slidePhase ? SLIDE_BODY_HI : BODY_HI;
         feetX += vx;
         ix = feetX >> 8; iy = feetY >> 8;
         if (vx > 0) {
             c = (ix + HALF_W) >> 4;
-            if (cellv(c, (iy - BODY_LO) >> 4) == 1 || cellv(c, (iy - BODY_HI) >> 4) == 1)
+            if (cellv(c, (iy - BODY_LO) >> 4) == 1 || cellv(c, (iy - bodyHi) >> 4) == 1)
                 feetX = (s32)((c << 4) - HALF_W) << 8;
         } else if (vx < 0) {
             c = (ix - HALF_W) >> 4;
-            if (cellv(c, (iy - BODY_LO) >> 4) == 1 || cellv(c, (iy - BODY_HI) >> 4) == 1)
+            if (cellv(c, (iy - BODY_LO) >> 4) == 1 || cellv(c, (iy - bodyHi) >> 4) == 1)
                 feetX = (s32)(((c + 1) << 4) + HALF_W) << 8;
         }
 
@@ -207,6 +254,10 @@ GameState playState(void)
                 if (--health == 0) { WaitForVBlank(); setBrightness(0); return ST_GAMEOVER; }
             }
         }
+
+        // Walked off a ledge, or popped off the ground by spikes, mid-slide: just fall.
+        // Momentum is already in vx / jumpDir. Checked after spikes so a hop ends the slide.
+        if (slidePhase && !onGround) { slidePhase = 0; slideT = 0; slideCd = slideCoolN; }
 
         // --- camera follows the player ---
         ix = feetX >> 8;
@@ -248,12 +299,13 @@ GameState playState(void)
             }
         }
 
-        // --- pick animation (hurt > attack > airborne > crouch > run > idle) ---
+        // --- pick animation (hurt > attack > slide > airborne > crouch > run > idle) ---
         // loop=1 cycles forever (idle/run/fall); loop=0 plays once then holds the last frame.
         // The jump RISE and the attack swing are one-shots -- looping them is what made
         // the sword wobble "back and forth" on the way up; only the FALL loops (hair waves).
         if (hurtFlag)         { animF = A_HURT_F;   animN = A_HURT_N;   animSpd = 2; loop = 0; }   // staggered recoil
         else if (attacking)   { animF = A_ATTACK_F; animN = A_ATTACK_N; animSpd = 5; loop = 0; }
+        else if (slidePhase)  { animF = (u8)(A_SLIDE_F + slidePhase - SL_SINK); animN = 1; animSpd = 1; fixedSub = 0; }
         else if (!onGround)   { animSpd = 7;
                                 if (vy < 0) { animF = A_JUMP_F;     animN = 2;            loop = 0; }   // rise: 0->1 once, then hold
                                 else        { animF = A_JUMP_F + 2; animN = A_JUMP_N - 2; } }           // fall: loop 2,3 (hair waves)
@@ -300,15 +352,38 @@ GameState playState(void)
             // touching an enemy pops the hero up + shoves it away, plays the hurt SFX, and
             // staggers it (no movement control) until it lands again. Enemies do NOT deplete health or kill --
             // the only death is a pit fall. hurtFlag (passed in) blocks a re-hit while already staggered.
-            s8 kb = enemyCombat(attacking, hurtFlag);
+            // Short contact only in the low pose, so a floater at standing-head height passes over.
+            s8 kb = enemyCombat(attacking, hurtFlag, (slidePhase == SL_BODY) ? SLIDE_BODY_HI : CONTACT_DY);
             if (kb) {
                 hurtFlag = 1; hurtDir = kb; onGround = 0;
                 vy = HPOP; vx = (s16)kb * HSHOVE;
                 attackTimer = 0;                     // a hit cancels any swing
+                if (slidePhase) { slidePhase = 0; slideT = 0; slideCd = slideCoolN; }
                 spcEffect(4, SFX_HURT, 15 * 16 + 8);
                 if (--health == 0) {                 // out of HP -> GAME OVER (bounds the bounce-loop)
                     WaitForVBlank(); setBrightness(0);
                     return ST_GAMEOVER;
+                }
+            }
+        }
+        // Count this frame, then advance. Done after combat so the hitbox matches the pose
+        // on screen. A ceiling at the end of the low body (or during recover) holds SL_BODY
+        // so we never restore the tall hitbox inside a tile.
+        if (slidePhase && onGround) {
+            ix = (s16)(feetX >> 8); iy = (s16)(feetY >> 8);   // snapped feet, not the pre-land probe
+            if (slidePhase == SL_REC && standBlocked(ix, iy)) {
+                slidePhase = SL_BODY; slideT = slideBodyN;    // ducked back under a ceiling
+            } else if (slidePhase == SL_BODY && slideT >= slideBodyN) {
+                if (!standBlocked(ix, iy)) { slidePhase = SL_REC; slideT = 0; }
+            } else {
+                slideNeed = (slidePhase == SL_SINK) ? SLIDE_SINK_F
+                          : (slidePhase == SL_BODY) ? slideBodyN : slideRecN;
+                if (++slideT >= slideNeed) {
+                    if (slidePhase == SL_SINK) { slidePhase = SL_BODY; slideT = 0; }
+                    else if (slidePhase == SL_BODY) {
+                        if (!standBlocked(ix, iy)) { slidePhase = SL_REC; slideT = 0; }
+                    } else if (standBlocked(ix, iy)) { slidePhase = SL_BODY; slideT = slideBodyN; }
+                    else { slidePhase = 0; slideT = 0; slideCd = slideCoolN; }
                 }
             }
         }

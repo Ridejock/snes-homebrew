@@ -8,12 +8,14 @@
 ---------------------------------------------------------------------------------*/
 #include "game.h"
 
-// Address in ROM of hero frame f's 4KB band (its L+R 64x64 halves), split into three banks.
+// Address in ROM of hero frame f's 4KB band (its L+R 64x64 halves), split into banks of
+// HBANK frames so a 4KB DMA never crosses a LoROM bank. Slide frames live in hero_d.
 u8 *heroFrameSrc(u8 f)
 {
-    if (f < HBANK)     return (u8 *)(&hero_a) + (u32)f * HERO_BANDSZ;
-    if (f < 2 * HBANK) return (u8 *)(&hero_b) + (u32)(f - HBANK) * HERO_BANDSZ;
-    return (u8 *)(&hero_c) + (u32)(f - 2 * HBANK) * HERO_BANDSZ;
+    if (f < HBANK)       return (u8 *)(&hero_a) + (u32)f * HERO_BANDSZ;
+    if (f < 2 * HBANK)   return (u8 *)(&hero_b) + (u32)(f - HBANK) * HERO_BANDSZ;
+    if (f < 3 * HBANK)   return (u8 *)(&hero_c) + (u32)(f - 2 * HBANK) * HERO_BANDSZ;
+    return (u8 *)(&hero_d) + (u32)(f - 3 * HBANK) * HERO_BANDSZ;
 }
 
 // Load the hero palette + size + frame 0 into the sprite slot; later frames DMA over it.

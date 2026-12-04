@@ -239,7 +239,7 @@ void enemyUpdate(void)
 // body (per type), matching the hitbox-vs-body overlap. facing 0 = right (reaches +dx), 1 = left.
 #define SWORD_FWD  56     // sword-tip reach ahead of the hero centre (px)
 #define SWORD_BACK  8     // slight coverage just behind the hero centre
-s8 enemyCombat(u8 attacking, u8 invuln)
+s8 enemyCombat(u8 attacking, u8 invuln, u8 hitDy)
 {
     s16 px = (s16)(feetX >> 8), py = (s16)(feetY >> 8);
     s8  hurt = 0;
@@ -257,7 +257,7 @@ s8 enemyCombat(u8 attacking, u8 invuln)
             spcEffect(4, SFX_KILL, 15 * 16 + 8);
             continue;
         }
-        if (!invuln && adx < (hw + 4) && ady < 44)            // overlapping the hero -> contact damage
+        if (!invuln && adx < (hw + 4) && ady < hitDy)         // overlapping the hero -> contact damage
             hurt = (dx > 0) ? -1 : 1;                          // shove the hero away from the enemy
     }
     return hurt;
